@@ -22,6 +22,11 @@ def test_call_model_propagates_exception():
     with pytest.raises(RuntimeError):
         call_model(client, "gpt-4o-mini", [])
 
+def test_call_model_raises_value_error_when_parsed_is_none():
+    client = make_fake_client(None)
+    with pytest.raises(ValueError):
+        call_model(client, "gpt-4o-mini", [])
+
 def test_get_openai_client_raises_without_api_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
@@ -30,3 +35,7 @@ def test_get_openai_client_raises_without_api_key(monkeypatch):
 def test_get_openai_client_returns_client_when_key_set(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     assert get_openai_client() is not None
+
+def test_get_openai_client_disables_sdk_retries(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert get_openai_client().max_retries == 0
