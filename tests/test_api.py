@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 from app.api import app, get_client, get_db_connection, get_app_settings
 from app.config import Settings
-from app.db import init_db, save_analysis
+from app.db import save_analysis
 from tests.helpers import make_call_analysis, make_fake_client
 
 def _settings(tmp_path):
@@ -18,7 +18,6 @@ def test_analyze_endpoint_returns_result(tmp_path):
         "turns": [{"speaker": "agent", "text": "Hi"}],
         "prompt_version": "v1",
     })
-    app.dependency_overrides.clear()
     assert response.status_code == 200
     assert response.json()["appointment_booked"]["value"] is True
 
@@ -31,7 +30,6 @@ def test_analyze_endpoint_rejects_invalid_body_without_calling_client(tmp_path):
         "turns": [{"speaker": "agent"}],  # missing "text"
         "prompt_version": "v1",
     })
-    app.dependency_overrides.clear()
     assert response.status_code == 422
     assert spy.last_kwargs is None
 
@@ -44,7 +42,6 @@ def test_analyze_endpoint_returns_422_for_missing_prompt_version(tmp_path):
         "turns": [{"speaker": "agent", "text": "Hi"}],
         "prompt_version": "missing_version",
     })
-    app.dependency_overrides.clear()
     assert response.status_code == 422
 
 def test_analyze_endpoint_returns_502_for_model_side_failure(tmp_path):
@@ -56,28 +53,34 @@ def test_analyze_endpoint_returns_502_for_model_side_failure(tmp_path):
         "turns": [{"speaker": "agent", "text": "Hi"}],
         "prompt_version": "v1",
     })
-    app.dependency_overrides.clear()
     assert response.status_code == 502
 
-def test_calls_endpoint_aggregates_across_prompt_versions(tmp_path):
-    conn = init_db(tmp_path / "t.db")
-    save_analysis(conn, "dev_001", "v1", make_call_analysis())
-    save_analysis(conn, "dev_001", "v2", make_call_analysis())
-    app.dependency_overrides[get_db_connection] = lambda: conn
+def test_analyze_endpoint_returns_503_when_api_key_missing(monkeypatch):
+    # No override for get_client: the real get_client -> get_openai_client chain
+    # runs and should turn the missing-key RuntimeError into a 503, not a bare 500.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    client = TestClient(app)
+    response = client.post("/analyze", json={
+        "turns": [{"speaker": "agent", "text": "Hi"}],
+        "prompt_version": "v1",
+    })
+    assert response.status_code == 503
+
+def test_calls_endpoint_aggregates_across_prompt_versions(db_conn):
+    save_analysis(db_conn, "dev_001", "v1", make_call_analysis())
+    save_analysis(db_conn, "dev_001", "v2", make_call_analysis())
+    app.dependency_overrides[get_db_connection] = lambda: db_conn
     client = TestClient(app)
     response = client.get("/calls/dev_001")
-    app.dependency_overrides.clear()
     assert response.status_code == 200
     versions = {row["prompt_version"] for row in response.json()}
     assert versions == {"v1", "v2"}
     assert len(response.json()) == 8
 
-def test_calls_endpoint_404_when_not_found(tmp_path):
-    conn = init_db(tmp_path / "t.db")
-    app.dependency_overrides[get_db_connection] = lambda: conn
+def test_calls_endpoint_404_when_not_found(db_conn):
+    app.dependency_overrides[get_db_connection] = lambda: db_conn
     client = TestClient(app)
     response = client.get("/calls/unknown_001")
-    app.dependency_overrides.clear()
     assert response.status_code == 404
 
 def test_eval_endpoint_returns_scoring_result(scoring_fixture):
@@ -87,7 +90,6 @@ def test_eval_endpoint_returns_scoring_result(scoring_fixture):
         db_path="unused.db", prompts_dir="unused", base_dir=str(scoring_fixture["base_dir"]))
     client = TestClient(app)
     response = client.get("/eval", params={"dataset": "dev", "prompt_version": "v1"})
-    app.dependency_overrides.clear()
     assert response.status_code == 200
     body = response.json()
     assert body["unscored_count"] == 1
@@ -100,5 +102,4 @@ def test_eval_endpoint_rejects_invalid_dataset(scoring_fixture):
         db_path="unused.db", prompts_dir="unused", base_dir=str(scoring_fixture["base_dir"]))
     client = TestClient(app)
     response = client.get("/eval", params={"dataset": "bogus", "prompt_version": "v1"})
-    app.dependency_overrides.clear()
     assert response.status_code == 422

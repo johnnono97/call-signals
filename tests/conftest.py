@@ -1,7 +1,37 @@
 import json
 import pytest
+from app.api import app
 from app.db import init_db, save_analysis
 from tests.helpers import make_call_analysis
+
+
+@pytest.fixture
+def db_conn(tmp_path):
+    """A fresh sqlite connection to a throwaway db file, closed on teardown."""
+    conn = init_db(tmp_path / "t.db")
+    yield conn
+    conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _clear_dependency_overrides():
+    """Guarantee app.dependency_overrides is reset even if a test raises."""
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_api_key(monkeypatch):
+    """Remove any real OPENAI_API_KEY from the environment for every test.
+
+    A real .env can be picked up by load_dotenv() during import (it is
+    searched for up the directory tree), which would otherwise leak a real
+    key into the test process. Tests that need a key present set one
+    themselves via monkeypatch.setenv within the test body, which still
+    works after this runs since monkeypatch is function-scoped.
+    """
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
 
 @pytest.fixture
 def scoring_fixture(tmp_path):
@@ -33,4 +63,5 @@ def scoring_fixture(tmp_path):
     save_analysis(conn, "dev_003", "v1", make_call_analysis(
         complaint={"value": True, "evidence_lines": [0], "reason": "caller sounded upset"}))
     # dev_004 intentionally left unanalyzed for "v1"
-    return {"base_dir": tmp_path, "conn": conn}
+    yield {"base_dir": tmp_path, "conn": conn}
+    conn.close()
