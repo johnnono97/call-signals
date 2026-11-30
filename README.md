@@ -1,0 +1,266 @@
+# Call Signals Pipeline
+
+A Python program that reads customer phone-call transcripts, uses an LLM to detect whether the caller booked an appointment, made a purchase, complained, or asked to cancel, and measures accuracy against labeled correct answers.
+
+## Setup
+
+### 1. Install Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 2. Set Your OpenAI API Key
+
+Create a `.env` file in the project root:
+
+```bash
+cp .env.example .env
+# Edit .env and add your OpenAI API key
+OPENAI_API_KEY=sk-...
+```
+
+Alternatively, set the environment variable directly:
+
+```bash
+export OPENAI_API_KEY=sk-...
+```
+
+### 3. Create Your Prompt
+
+Before running any analysis, you must write your own prompt template. This is the core logic that tells the LLM how to detect signals in a transcript.
+
+Create `prompts/v1.txt` with your analysis prompt. The prompt will receive:
+- A numbered transcript where each line is `[speaker]: [text]`
+- Instructions to detect four signals: `appointment_booked`, `purchase_made`, `complaint`, `cancellation_request`
+
+Each signal must include:
+- `value`: boolean (true/false)
+- `evidence_lines`: list of transcript line numbers (empty list if false, non-empty if true)
+- `reason`: string explaining the detection
+
+Example prompt structure (you must write your own):
+
+```
+You are analyzing a customer support call transcript.
+For each signal below, determine if it occurred in the transcript.
+Return a JSON object with appointment_booked, purchase_made, complaint, and cancellation_request,
+each with value (boolean), evidence_lines (list of line indices), and reason (string explanation).
+```
+
+## Batch Analysis
+
+Analyze all transcripts in a dataset using the CLI:
+
+```bash
+python -m scripts.run_analysis --dataset dev --prompt-version v1
+```
+
+Arguments:
+- `--dataset`: Choose `dev` or `test` (data is loaded from `data/` directory)
+- `--prompt-version`: Name of your prompt file in `prompts/` (e.g., `v1` loads `prompts/v1.txt`)
+
+Output:
+```
+analyzed: 42, skipped: 5
+call_id_123: FileNotFoundError: prompts/v1.txt not found
+...
+```
+
+The CLI:
+- Loads transcripts from `data/calls_{dataset}.jsonl`
+- Calls OpenAI for each transcript using your prompt
+- Saves results to SQLite database (`calls_db.db` by default)
+- Skips calls already analyzed with that prompt version
+- Reports counts: analyzed, skipped, and any failures
+
+## API Server
+
+Start the FastAPI server:
+
+```bash
+uvicorn app.api:app --reload
+```
+
+The server listens on `http://localhost:8000` by default.
+
+### Endpoints
+
+#### `POST /analyze`
+
+Analyze a single transcript without saving to the database.
+
+**Request:**
+```json
+{
+  "turns": [
+    {"speaker": "Agent", "text": "Hello, how can I help you today?"},
+    {"speaker": "Customer", "text": "I'd like to book an appointment"}
+  ],
+  "prompt_version": "v1"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "appointment_booked": {
+    "value": true,
+    "evidence_lines": [1],
+    "reason": "Customer explicitly stated intent to book an appointment"
+  },
+  "purchase_made": {
+    "value": false,
+    "evidence_lines": [],
+    "reason": "No purchase mentioned"
+  },
+  "complaint": {
+    "value": false,
+    "evidence_lines": [],
+    "reason": "No complaint detected"
+  },
+  "cancellation_request": {
+    "value": false,
+    "evidence_lines": [],
+    "reason": "No cancellation request"
+  }
+}
+```
+
+**Error Responses:**
+- `422`: Prompt version not found
+- `502`: OpenAI API error or model failure
+
+---
+
+#### `GET /calls/{call_id}`
+
+Retrieve all saved predictions for a specific call across all prompt versions.
+
+**Request:**
+```
+GET /calls/call_12345
+```
+
+**Response (200 OK):**
+Array of prediction rows, one per signal per prompt version:
+```json
+[
+  {
+    "call_id": "call_12345",
+    "prompt_version": "v1",
+    "signal": "appointment_booked",
+    "value": 1,
+    "evidence_lines": "[1, 5]",
+    "reason": "Customer explicitly stated..."
+  },
+  ...
+]
+```
+
+**Error Responses:**
+- `404`: Call not found in database
+
+---
+
+#### `GET /eval`
+
+Evaluate model accuracy against labeled test/dev data.
+
+**Request:**
+```
+GET /eval?dataset=dev&prompt_version=v1
+```
+
+**Query Parameters:**
+- `dataset`: `dev` or `test` (must match the data used for batch analysis)
+- `prompt_version`: Name of the prompt used for analysis
+
+**Response (200 OK):**
+Scoring metrics per signal:
+```json
+{
+  "appointment_booked": {
+    "accuracy": 0.85,
+    "evidence_accuracy": 0.80,
+    "unscored_count": 2
+  },
+  "purchase_made": {
+    "accuracy": 0.92,
+    "evidence_accuracy": 0.88,
+    "unscored_count": 0
+  },
+  "complaint": {
+    "accuracy": 0.78,
+    "evidence_accuracy": 0.75,
+    "unscored_count": 1
+  },
+  "cancellation_request": {
+    "accuracy": 0.95,
+    "evidence_accuracy": 0.93,
+    "unscored_count": 0
+  }
+}
+```
+
+- `accuracy`: Fraction of predictions matching labeled answers (0.0–1.0)
+- `evidence_accuracy`: Fraction where evidence lines also matched (subset of accuracy)
+- `unscored_count`: Calls without labels (not included in accuracy calculation)
+
+**Error Responses:**
+- `422`: Invalid dataset or prompt version
+
+---
+
+## Configuration
+
+Optional environment variables (defaults shown):
+
+```bash
+# LLM settings
+OPENAI_MODEL=gpt-4o-mini    # OpenAI model to use
+OPENAI_API_KEY=sk-...        # Required; your OpenAI API key
+
+# Paths
+DB_PATH=calls_db.db          # SQLite database file
+PROMPTS_DIR=prompts          # Directory containing prompt files
+BASE_DIR=.                   # Base directory for data/ and prompts/ lookup
+```
+
+## Data Format
+
+### Transcripts (`data/calls_dev.jsonl`, `data/calls_test.jsonl`)
+
+Each line is a JSON object:
+```json
+{
+  "call_id": "call_12345",
+  "turns": [
+    {"speaker": "Agent", "text": "Hello"},
+    {"speaker": "Customer", "text": "Hi there"}
+  ]
+}
+```
+
+### Labels (`data/labels_dev.jsonl`, `data/labels_test.jsonl`)
+
+Each line is a JSON object with ground truth:
+```json
+{
+  "call_id": "call_12345",
+  "appointment_booked": {"value": true, "evidence_lines": [1]},
+  "purchase_made": {"value": false, "evidence_lines": []},
+  "complaint": {"value": false, "evidence_lines": []},
+  "cancellation_request": {"value": false, "evidence_lines": []}
+}
+```
+
+## Running Tests
+
+Verify the system works:
+
+```bash
+pytest -v
+```
+
+All tests use mocks; they never call the real OpenAI API.
