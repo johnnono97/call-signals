@@ -35,6 +35,30 @@ def test_analyze_endpoint_rejects_invalid_body_without_calling_client(tmp_path):
     assert response.status_code == 422
     assert spy.last_kwargs is None
 
+def test_analyze_endpoint_returns_422_for_missing_prompt_version(tmp_path):
+    # no v1.txt written under tmp_path, so load_prompt_text raises FileNotFoundError
+    app.dependency_overrides[get_client] = lambda: make_fake_client(make_call_analysis())
+    app.dependency_overrides[get_app_settings] = lambda: _settings(tmp_path)
+    client = TestClient(app)
+    response = client.post("/analyze", json={
+        "turns": [{"speaker": "agent", "text": "Hi"}],
+        "prompt_version": "missing_version",
+    })
+    app.dependency_overrides.clear()
+    assert response.status_code == 422
+
+def test_analyze_endpoint_returns_502_for_model_side_failure(tmp_path):
+    (tmp_path / "v1.txt").write_text("Determine the 4 signals.")
+    app.dependency_overrides[get_client] = lambda: make_fake_client(RuntimeError("api down"))
+    app.dependency_overrides[get_app_settings] = lambda: _settings(tmp_path)
+    client = TestClient(app)
+    response = client.post("/analyze", json={
+        "turns": [{"speaker": "agent", "text": "Hi"}],
+        "prompt_version": "v1",
+    })
+    app.dependency_overrides.clear()
+    assert response.status_code == 502
+
 def test_calls_endpoint_aggregates_across_prompt_versions(tmp_path):
     conn = init_db(tmp_path / "t.db")
     save_analysis(conn, "dev_001", "v1", make_call_analysis())

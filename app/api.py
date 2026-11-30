@@ -38,8 +38,12 @@ def post_analyze(body: AnalyzeRequest, client=Depends(get_client), settings=Depe
     turns = [t.model_dump() for t in body.turns]
     try:
         result = analyze(turns, body.prompt_version, client, settings.openai_model, prompts_dir=settings.prompts_dir)
-    except Exception as exc:
+    except FileNotFoundError as exc:
+        # the caller asked for a prompt_version that doesn't exist — their fault
         raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        # OpenAI error, LineRangeError, or a bad model response — not the caller's fault
+        raise HTTPException(status_code=502, detail=str(exc))
     return result.model_dump()
 
 @app.get("/calls/{call_id}")
