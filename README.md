@@ -345,3 +345,42 @@ pytest -v
 ```
 
 All tests use mocks; they never call the real OpenAI API.
+
+
+## Results
+
+Three prompt versions, scored on 60 labeled dev calls. The best version was then
+run once on 30 held-out test calls it never saw during tuning.
+
+| | v1 (dev) | v2 (dev) | v3 (dev) | v3 (test, final) |
+|---|---|---|---|---|
+| False alarms | 19 | 5 | 0 | 0 |
+| Lowest precision | 0.63 | 0.77 | 1.00 | 1.00 |
+| Recall (all signals) | 1.0 | 1.0 | 1.0 | 1.0 |
+
+**What each version fixed**
+- **v1 → v2:** added the signal definitions. Fixed reschedules being read as
+  cancellations, and past visits and callbacks being read as bookings.
+  Booking evidence accuracy rose from 0.74 to 1.00, because the model started
+  citing the caller's commitment line.
+- **v2 → v3:** added two complaint rules, written from v2's actual misses:
+  a reason for canceling ("too expensive") is not a complaint, and asking to
+  understand a bill is a neutral question.
+
+**What I caught along the way**
+- The pipeline didn't set `temperature=0`, so results varied between runs.
+  Fixed before comparing prompt versions.
+- The OpenAI SDK silently retries failed calls by default, which broke my
+  no-retry rule. Set `max_retries=0`.
+- Full log of agent mistakes caught in review: see NOTES.md.
+
+**Limitation:** the dataset is synthetic, and its trick cases follow patterns,
+which helps explain the perfect scores. The next step would be testing on
+real call transcripts.
+
+## How it was built
+
+Agent-first with Claude Code and the Superpowers plugin: a design doc I
+approved, a 12-task plan, a failing test written before each piece of code,
+code review after every task, and a final whole-branch review. Design and
+plan are in `docs/superpowers/`.
