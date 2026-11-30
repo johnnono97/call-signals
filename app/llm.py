@@ -15,6 +15,7 @@ def call_model(client, model: str, messages: list[dict]) -> CallAnalysis:
             model=model,
             messages=messages,
             response_format=CallAnalysis,
+            temperature=0,
         )
     except openai.AuthenticationError as exc:
         # don't echo the (redacted) key fragment OpenAI embeds in this error's message

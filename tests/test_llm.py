@@ -17,6 +17,11 @@ def test_call_model_passes_model_messages_and_response_format():
     assert client.last_kwargs["messages"] == messages
     assert client.last_kwargs["response_format"] is CallAnalysis
 
+def test_call_model_requests_temperature_zero_for_repeatable_results():
+    client = make_fake_client(make_call_analysis())
+    call_model(client, "gpt-4o-mini", [])
+    assert client.last_kwargs["temperature"] == 0
+
 def test_call_model_propagates_exception():
     client = make_fake_client(RuntimeError("boom"))
     with pytest.raises(RuntimeError):
