@@ -11,4 +11,4 @@ python-dotenv==1.2.4
 # a warning-clean install with the pins above (newer resolves of these two
 # trigger deprecation warnings on import under `pytest -W error`):
 anyio==4.4.0
-python-multipart==0.0.9
+python-multipart==0.0.34
