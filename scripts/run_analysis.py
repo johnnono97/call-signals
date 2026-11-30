@@ -19,10 +19,10 @@ def run(dataset, prompt_version, conn, client, model, prompts_dir, base_dir=".")
             continue
         try:
             result = analyze(record["turns"], prompt_version, client, model, prompts_dir=prompts_dir)
+            save_analysis(conn, call_id, prompt_version, result)
         except Exception as exc:
             failed.append({"call_id": call_id, "error": str(exc)})
             continue
-        save_analysis(conn, call_id, prompt_version, result)
         analyzed += 1
     return {"analyzed": analyzed, "skipped": skipped, "failed": failed}
 

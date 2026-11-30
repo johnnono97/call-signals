@@ -13,7 +13,10 @@ load_dotenv()  # loaded once at API startup; get_settings() itself never loads .
 app = FastAPI()
 
 def get_client():
-    return get_openai_client()
+    try:
+        return get_openai_client()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="OPENAI_API_KEY is not set") from exc
 
 def get_app_settings():
     return get_settings()

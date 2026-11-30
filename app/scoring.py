@@ -26,7 +26,7 @@ def evaluate(dataset: str, prompt_version: str, conn: sqlite3.Connection, base_d
     misses = []
 
     for signal in SIGNAL_NAMES:
-        tp = fp = fn = tn = 0
+        tp = fp = fn = 0
         evidence_hits = 0
         evidence_total = 0
 
@@ -46,8 +46,6 @@ def evaluate(dataset: str, prompt_version: str, conn: sqlite3.Connection, base_d
                 fp += 1
             elif not predicted and actual:
                 fn += 1
-            else:
-                tn += 1
 
             if predicted != actual:
                 misses.append({
