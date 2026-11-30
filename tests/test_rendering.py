@@ -16,6 +16,16 @@ def test_load_prompt_text_reads_file(tmp_path):
     assert load_prompt_text("v1", tmp_path) == "Be careful about trick cases."
 
 
+def test_load_prompt_text_reads_non_ascii_as_utf8(tmp_path):
+    (tmp_path / "v1.txt").write_text(
+        "Watch for curly quotes ’ and em dashes — in the transcript.",
+        encoding="utf-8",
+    )
+    assert load_prompt_text("v1", tmp_path) == (
+        "Watch for curly quotes ’ and em dashes — in the transcript."
+    )
+
+
 def test_load_prompt_text_missing_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_prompt_text("v2", tmp_path)

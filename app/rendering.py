@@ -7,7 +7,7 @@ def render_transcript(turns: list[dict]) -> str:
 
 def load_prompt_text(prompt_version: str, prompts_dir: str) -> str:
     path = Path(prompts_dir) / f"{prompt_version}.txt"
-    return path.read_text()
+    return path.read_text(encoding="utf-8")
 
 
 def build_messages(prompt_text: str, turns: list[dict]) -> list[dict]:
