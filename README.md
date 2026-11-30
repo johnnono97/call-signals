@@ -228,7 +228,7 @@ Field definitions:
   - `f1`: Harmonic mean of precision and recall
   - `evidence_accuracy`: Fraction of true positive predictions where evidence lines overlapped with labeled evidence
 - `misses`: Array of predictions that did not match labels (predicted != actual)
-- `unscored_count`: Number of calls without labels (not included in metric calculations)
+- `unscored_count`: Number of labeled calls with no saved prediction for this prompt_version (not yet analyzed, or analysis failed during batch run)
 
 **Error Responses:**
 - `422`: Invalid dataset or prompt version
