@@ -1056,6 +1056,30 @@ def test_eval_endpoint_rejects_invalid_dataset(scoring_fixture):
     response = client.get("/eval", params={"dataset": "bogus", "prompt_version": "v1"})
     app.dependency_overrides.clear()
     assert response.status_code == 422
+
+def test_analyze_endpoint_returns_422_for_missing_prompt_version(tmp_path):
+    # no v1.txt written under tmp_path, so load_prompt_text raises FileNotFoundError
+    app.dependency_overrides[get_client] = lambda: make_fake_client(make_call_analysis())
+    app.dependency_overrides[get_app_settings] = lambda: _settings(tmp_path)
+    client = TestClient(app)
+    response = client.post("/analyze", json={
+        "turns": [{"speaker": "agent", "text": "Hi"}],
+        "prompt_version": "missing_version",
+    })
+    app.dependency_overrides.clear()
+    assert response.status_code == 422
+
+def test_analyze_endpoint_returns_502_for_model_side_failure(tmp_path):
+    (tmp_path / "v1.txt").write_text("Determine the 4 signals.")
+    app.dependency_overrides[get_client] = lambda: make_fake_client(RuntimeError("api down"))
+    app.dependency_overrides[get_app_settings] = lambda: _settings(tmp_path)
+    client = TestClient(app)
+    response = client.post("/analyze", json={
+        "turns": [{"speaker": "agent", "text": "Hi"}],
+        "prompt_version": "v1",
+    })
+    app.dependency_overrides.clear()
+    assert response.status_code == 502
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
@@ -1087,8 +1111,11 @@ def get_app_settings():
     return get_settings()
 
 def get_db_connection():
-    settings = get_app_settings()
-    return init_db(settings.db_path)
+    conn = init_db(get_app_settings().db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 class TurnIn(BaseModel):
     speaker: str
@@ -1103,8 +1130,12 @@ def post_analyze(body: AnalyzeRequest, client=Depends(get_client), settings=Depe
     turns = [t.model_dump() for t in body.turns]
     try:
         result = analyze(turns, body.prompt_version, client, settings.openai_model, prompts_dir=settings.prompts_dir)
-    except Exception as exc:
+    except FileNotFoundError as exc:
+        # the caller asked for a prompt_version that doesn't exist — their fault
         raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        # OpenAI error, LineRangeError, or a bad model response — not the caller's fault
+        raise HTTPException(status_code=502, detail=str(exc))
     return result.model_dump()
 
 @app.get("/calls/{call_id}")
@@ -1120,13 +1151,16 @@ def get_eval(dataset: Literal["dev", "test"], prompt_version: str, conn=Depends(
 ```
 
 Notes:
+- `get_db_connection` is a generator dependency: it opens a fresh connection via `init_db`, `yield`s it to the request handler, and closes it in a `finally` block once the request finishes — this is the resolution to a connection-leak issue found after Task 8 (every un-overridden real request now closes its own connection; no connection outlives its request). FastAPI recognizes a generator function passed to `Depends` and runs the code after `yield` as teardown automatically, whether the handler returns normally or raises.
+- This supersedes an earlier module-level-singleton version of this function that existed only in planning — never implemented — which cached one connection for the whole process. That version does not need `check_same_thread=False` to be *safe* in the sense of avoiding the leak, but each request here does get its own connection in whatever thread handles it, so no connection object is ever touched by more than one thread at a time. `check_same_thread=False` is retained on `init_db` (from Task 8) regardless — it's a harmless default now rather than a load-bearing requirement for this endpoint's design, since there is no longer a cross-request shared connection.
 - `get_db_connection` depends on `get_app_settings()` directly (not via `Depends`) so overriding `get_db_connection` alone (as the `/calls` tests do) is sufficient without also overriding settings.
+- A test that sets `app.dependency_overrides[get_db_connection] = lambda: conn` (a plain function, not a generator) fully replaces the dependency — FastAPI does not run `get_db_connection`'s own open/close logic at all in that case, so the test's own `conn` is never closed by the app and remains open for the test's own assertions afterward.
 - `dataset: Literal["dev", "test"]` makes FastAPI validate the query parameter itself — a value outside that set 422s before `get_eval`'s body (and therefore `evaluate()`) ever runs.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `pytest tests/test_api.py -v`
-Expected: PASS (6 passed)
+Expected: PASS (8 passed)
 
 - [ ] **Step 5: Commit**
 
