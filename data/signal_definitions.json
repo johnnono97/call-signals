@@ -1,0 +1,6 @@
+{
+  "appointment_booked": "True only if the caller commits to a specific new appointment time on this call, including rescheduling an existing appointment to a confirmed new time. Asking about availability without committing, or mentioning a past appointment, is false.",
+  "purchase_made": "True only if the caller clearly agrees to buy or pay for a product or service on this call. Asking about price or saying they will think about it is false.",
+  "complaint": "True only if the caller expresses dissatisfaction with the business's product, service, billing, or staff. Saying they are not complaining, or asking a neutral question, is false.",
+  "cancellation_request": "True only if the caller asks the business to cancel a service, plan, subscription, or policy. Asking about the cancellation policy without requesting a cancellation is false. Rescheduling an appointment is not a cancellation."
+}

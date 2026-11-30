@@ -1,0 +1,7 @@
+{
+  "greeted_with_business_name": "The agent's first turn includes the business name.",
+  "asked_caller_name": "The agent asks for the caller's name at some point.",
+  "confirmed_contact_info": "The agent confirms the caller's phone number or email.",
+  "offered_next_step": "The agent explicitly states a follow-up action, such as a confirmation text, callback, email, or reminder.",
+  "thanked_caller": "The agent thanks the caller for calling or for their patience."
+}
