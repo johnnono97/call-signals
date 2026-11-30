@@ -1,7 +1,14 @@
-openai
-pydantic
-fastapi
-uvicorn
-httpx
-python-dotenv
-pytest
+openai==1.54.0
+fastapi==0.111.0
+starlette==0.37.2
+pydantic==2.13.4
+httpx==0.27.2
+pytest==8.4.2
+uvicorn==0.55.0
+python-dotenv==1.2.4
+
+# Transitive pins kept explicit so `pip install -r requirements.txt` reproduces
+# a warning-clean install with the pins above (newer resolves of these two
+# trigger deprecation warnings on import under `pytest -W error`):
+anyio==4.4.0
+python-multipart==0.0.9

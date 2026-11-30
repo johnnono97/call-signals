@@ -6,6 +6,25 @@ A Python program that reads customer phone-call transcripts, uses an LLM to dete
 
 ### 1. Install Dependencies
 
+Create and activate a virtual environment first, so this project's pinned
+dependency versions don't collide with (or get installed into) anything else
+on your machine:
+
+```bash
+python -m venv .venv
+
+# macOS/Linux
+source .venv/bin/activate
+
+# Windows (Git Bash)
+source .venv/Scripts/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+```
+
+Then, with the venv active:
+
 ```bash
 pip install -r requirements.txt
 ```
@@ -63,16 +82,21 @@ Arguments:
 Output:
 ```
 analyzed: 42, skipped: 5
-call_id_123: FileNotFoundError: prompts/v1.txt not found
+call_id_123: [Errno 2] No such file or directory: 'prompts/v2.txt'
 ...
 ```
+
+The first line is the summary (`analyzed: <n>, skipped: <n>`). Any failed calls are
+then printed one per line as `{call_id}: {error}` — the error text is whatever
+`str(exc)` produces for the exception that failed that call (a missing prompt
+file, an OpenAI error, a model response that failed validation, etc.).
 
 The CLI:
 - Loads transcripts from `data/transcripts_{dataset}.jsonl`
 - Calls OpenAI for each transcript using your prompt
 - Saves results to SQLite database (`calls_db.db` by default)
 - Skips calls already analyzed with that prompt version
-- Reports counts: analyzed, skipped, and any failures
+- Reports counts: analyzed, skipped, and any failures (logged and skipped, not retried)
 
 ## API Server
 
@@ -130,6 +154,7 @@ Analyze a single transcript without saving to the database.
 **Error Responses:**
 - `422`: Prompt version not found
 - `502`: OpenAI API error or model failure
+- `503`: `OPENAI_API_KEY` is not set
 
 ---
 
@@ -231,7 +256,16 @@ Field definitions:
 - `unscored_count`: Number of labeled calls with no saved prediction for this prompt_version (not yet analyzed, or analysis failed during batch run)
 
 **Error Responses:**
-- `422`: Invalid dataset or prompt version
+- `422`: Invalid `dataset` (must be `dev` or `test`)
+
+`prompt_version` is not validated against anything — there is no way to know in
+advance whether a given name was ever actually analyzed. An unrecognized
+`prompt_version` (e.g. a typo, or one that was never run) returns `200` with
+every signal's metrics at `0.0` and `unscored_count` equal to the full size of
+the dataset, since no predictions exist under that name. This is intentional:
+`/eval` cannot distinguish "never analyzed" from "analysis failed for every
+call" from "wrong prompt_version" — all three look identical from the
+database's point of view.
 
 ---
 
@@ -252,31 +286,55 @@ BASE_DIR=.                   # Base directory for data/ and prompts/ lookup
 
 ## Data Format
 
+See `data/README.md` for the full dataset description. Summary:
+
 ### Transcripts (`data/transcripts_dev.jsonl`, `data/transcripts_test.jsonl`)
 
 Each line is a JSON object:
 ```json
 {
-  "call_id": "call_12345",
+  "call_id": "dev_001",
+  "business_type": "dental_clinic",
+  "business_name": "Harbor Family Dentistry",
   "turns": [
-    {"speaker": "Agent", "text": "Hello"},
-    {"speaker": "Customer", "text": "Hi there"}
+    {"speaker": "agent", "text": "Hello"},
+    {"speaker": "caller", "text": "Hi there"}
   ]
 }
 ```
 
 ### Labels (`data/labels_dev.jsonl`, `data/labels_test.jsonl`)
 
-Each line is a JSON object with ground truth:
+Each line is a JSON object with ground truth. `signals` holds the boolean
+answer for each of the 4 signals; `evidence_turns` holds the 0-based turn
+indices that prove each signal (empty when the signal is false); `scorecard`
+holds separate, unrelated call-quality checks (not scored by `/eval`):
 ```json
 {
-  "call_id": "call_12345",
-  "appointment_booked": {"value": true, "evidence_lines": [1]},
-  "purchase_made": {"value": false, "evidence_lines": []},
-  "complaint": {"value": false, "evidence_lines": []},
-  "cancellation_request": {"value": false, "evidence_lines": []}
+  "call_id": "dev_001",
+  "signals": {
+    "appointment_booked": false,
+    "purchase_made": false,
+    "complaint": false,
+    "cancellation_request": false
+  },
+  "evidence_turns": {
+    "appointment_booked": [],
+    "purchase_made": [],
+    "complaint": [],
+    "cancellation_request": []
+  },
+  "scorecard": {
+    "greeted_with_business_name": true,
+    "asked_caller_name": true,
+    "confirmed_contact_info": false,
+    "offered_next_step": true,
+    "thanked_caller": true
+  }
 }
 ```
+
+Never edit these label files — they are ground truth.
 
 ## Running Tests
 

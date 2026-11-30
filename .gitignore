@@ -2,3 +2,4 @@
 calls_db.db
 __pycache__/
 .ipynb_checkpoints/
+.venv/
