@@ -1,7 +1,6 @@
 import sqlite3
 import json
-from datetime import datetime
-from pathlib import Path
+from datetime import datetime, timezone
 from app.models import CallAnalysis, SIGNAL_NAMES
 
 SCHEMA = """
@@ -39,7 +38,7 @@ def has_all_signals_saved(conn: sqlite3.Connection, call_id: str, prompt_version
 
 def save_analysis(conn: sqlite3.Connection, call_id: str, prompt_version: str, analysis: CallAnalysis) -> None:
     """Save a CallAnalysis to the database in a single transaction."""
-    created_at = datetime.utcnow().isoformat()
+    created_at = datetime.now(timezone.utc).isoformat()
 
     with conn:
         for signal_name in SIGNAL_NAMES:
