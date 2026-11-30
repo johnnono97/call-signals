@@ -68,7 +68,7 @@ call_id_123: FileNotFoundError: prompts/v1.txt not found
 ```
 
 The CLI:
-- Loads transcripts from `data/calls_{dataset}.jsonl`
+- Loads transcripts from `data/transcripts_{dataset}.jsonl`
 - Calls OpenAI for each transcript using your prompt
 - Saves results to SQLite database (`calls_db.db` by default)
 - Skips calls already analyzed with that prompt version
@@ -150,9 +150,10 @@ Array of prediction rows, one per signal per prompt version:
     "call_id": "call_12345",
     "prompt_version": "v1",
     "signal": "appointment_booked",
-    "value": 1,
-    "evidence_lines": "[1, 5]",
-    "reason": "Customer explicitly stated..."
+    "value": true,
+    "evidence_lines": [1, 5],
+    "reason": "Customer explicitly stated intent to book",
+    "created_at": "2024-11-29T18:30:45.123456+00:00"
   },
   ...
 ]
@@ -177,35 +178,57 @@ GET /eval?dataset=dev&prompt_version=v1
 - `prompt_version`: Name of the prompt used for analysis
 
 **Response (200 OK):**
-Scoring metrics per signal:
+Scoring metrics per signal with misses list:
 ```json
 {
-  "appointment_booked": {
-    "accuracy": 0.85,
-    "evidence_accuracy": 0.80,
-    "unscored_count": 2
+  "signals": {
+    "appointment_booked": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "evidence_accuracy": 1.0
+    },
+    "purchase_made": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "evidence_accuracy": 0.0
+    },
+    "complaint": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "evidence_accuracy": 0.0
+    },
+    "cancellation_request": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "evidence_accuracy": 0.0
+    }
   },
-  "purchase_made": {
-    "accuracy": 0.92,
-    "evidence_accuracy": 0.88,
-    "unscored_count": 0
-  },
-  "complaint": {
-    "accuracy": 0.78,
-    "evidence_accuracy": 0.75,
-    "unscored_count": 1
-  },
-  "cancellation_request": {
-    "accuracy": 0.95,
-    "evidence_accuracy": 0.93,
-    "unscored_count": 0
-  }
+  "misses": [
+    {
+      "call_id": "dev_002",
+      "signal": "purchase_made",
+      "predicted": true,
+      "actual": false,
+      "evidence_lines": [0],
+      "reason": "caller agreed to pay"
+    }
+  ],
+  "unscored_count": 1
 }
 ```
 
-- `accuracy`: Fraction of predictions matching labeled answers (0.0–1.0)
-- `evidence_accuracy`: Fraction where evidence lines also matched (subset of accuracy)
-- `unscored_count`: Calls without labels (not included in accuracy calculation)
+Field definitions:
+- `signals`: Per-signal metrics object containing:
+  - `precision`: True positives / (true positives + false positives)
+  - `recall`: True positives / (true positives + false negatives)
+  - `f1`: Harmonic mean of precision and recall
+  - `evidence_accuracy`: Fraction of true positive predictions where evidence lines overlapped with labeled evidence
+- `misses`: Array of predictions that did not match labels (predicted != actual)
+- `unscored_count`: Number of calls without labels (not included in metric calculations)
 
 **Error Responses:**
 - `422`: Invalid dataset or prompt version
@@ -229,7 +252,7 @@ BASE_DIR=.                   # Base directory for data/ and prompts/ lookup
 
 ## Data Format
 
-### Transcripts (`data/calls_dev.jsonl`, `data/calls_test.jsonl`)
+### Transcripts (`data/transcripts_dev.jsonl`, `data/transcripts_test.jsonl`)
 
 Each line is a JSON object:
 ```json
