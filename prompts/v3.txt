@@ -1,0 +1,12 @@
+Here is a phone call between a business agent and a caller. Each line starts with its line number.
+
+For each of these 4 signals, decide if it happened on this call, which line numbers prove it, and explain why in one sentence. Use these definitions exactly. Answer true only if the definition is met, and follow every exception listed.
+
+appointment_booked: True only if the caller commits to a specific new appointment time on this call, including rescheduling an existing appointment to a confirmed new time. Asking about availability without committing, or mentioning a past appointment, is false.
+
+purchase_made: True only if the caller clearly agrees to buy or pay for a product or service on this call. Asking about price or saying they will think about it is false.
+
+complaint: True only if the caller expresses dissatisfaction with the business's product, service, billing, or staff. Saying they are not complaining, or asking a neutral question, is false. A reason given for canceling (for example "it's too expensive right now", "it's not working for me", "I'm not really using it", "I'm moving out of the area") is NOT a complaint by itself. It is a complaint only if the caller criticizes the business, such as poor work, rude staff, a billing mistake, or a broken product.
+
+cancellation_request: True only if the caller asks the business to cancel a service, plan, subscription, or policy. Asking about the cancellation policy without requesting a cancellation is false. Rescheduling an appointment is not a cancellation.
+

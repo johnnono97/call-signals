@@ -1,0 +1,3 @@
+Here is a phone call. For each of these 4 things, tell me if it happened, which line proves it, and why:
+appointment_booked, purchase_made, complaint, cancellation_request.
+
